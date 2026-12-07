@@ -202,9 +202,16 @@ export default function NavMorph() {
     }, header);
 
     /* ---------------------------------------------------------------
-       Footer hand-off. Nothing is re-parented and nothing is committed:
-       each frame the words are placed by a pure function of scroll, so
-       scrolling back up restores the pill exactly as it was.
+       Footer hand-off.
+
+       The hand-off has exactly one trigger: the absolute bottom of the
+       document. Nothing about the footer's position is sampled while the
+       tween runs, so scrolling back up mid-flight simply reverses the same
+       eased tween instead of snapping the words somewhere else.
+
+       While the hand-off is active the header is pinned to a fixed viewport
+       box, and every word target is a fixed viewport coordinate measured
+       once at the start. Progress is the only thing that moves.
        --------------------------------------------------------------- */
     const contact = document.getElementById('contact');
     const ghLink = contact?.querySelector<HTMLElement>('[data-elsewhere="GitHub"]') ?? null;
@@ -212,37 +219,108 @@ export default function NavMorph() {
     const reduceQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
 
     type Box = { left: number; top: number; width: number; height: number };
-    let origin: { work: Box; about: Box; logo: Box } | null = null;
-    let rest: { work: { left: number; top: number }; about: { left: number; top: number } } | null = null;
+    type Spot = { left: number; top: number; width: number; height: number };
+
+    /* the fixed bend the pill travels through on its way to the corner */
+    const APEX = 0.56;
+    const CORNER = 24;
+
+    let rest: { work: Spot; about: Spot; contact: Spot } | null = null;
+    let slots: { work: Spot; about: Spot } | null = null;
+    let pillBox: Box | null = null;
+    let originLogo: Box | null = null;
     let pillShadow = '';
+    let pillRadius: number | null = null;
+    let measured = false;
     let applied = false;
 
-    /* Measure the pill's resting places with the travel transforms off. */
+    /* ---- measuring helpers -------------------------------------------- */
+    const strip = () => {
+      const els = [workLink.current, aboutLink.current, contactLink.current, workHome.current, aboutHome.current, logo.current];
+      const saved = els.map((el) => (el ? el.style.transform : ''));
+      els.forEach((el) => { if (el) el.style.transform = 'none'; });
+      return () => els.forEach((el, i) => { if (el) el.style.transform = saved[i]; });
+    };
+
+    const boxOf = (el: HTMLElement): Spot => {
+      const r = el.getBoundingClientRect();
+      return { left: r.left, top: r.top, width: r.width, height: r.height };
+    };
+
+    /* ---- pinning the pill ---------------------------------------------
+       Out of the flow, the pill is a bare fixed box: no border, no shadow,
+       no outline for the morph to leak through. Written twice — once on the
+       bottom-state pill to compute the shift, then on the real pill. */
+    const pin = (at: Box, deps: boolean) => {
+      const h = header.current;
+      const navEl = nav.current;
+      if (!h) return;
+      const s = h.style;
+      s.position = 'fixed';
+      s.left = at.left + 'px';
+      s.top = at.top + 'px';
+      s.width = at.width + 'px';
+      s.height = at.height + 'px';
+      s.padding = '0px';
+      s.borderWidth = '0px';
+      s.minHeight = '0px';
+      if (deps) s.boxShadow = 'none';
+    };
+
+    /* ---- the one measurement ------------------------------------------
+       Both ends of the journey come out of a single layout, taken with the
+       page at its absolute bottom: the pill already pinned in place, the
+       footer where it will be. Nothing is sampled while the tween plays. */
     const measure = () => {
+      const h = header.current;
       const work = workLink.current;
       const about = aboutLink.current;
+      const cLink = contactLink.current;
       const mark = logo.current;
-      if (!work || !about || !mark || !header.current) return;
-      const els = [work, about, mark];
-      const saved = els.map((el) => el.style.transform);
-      els.forEach((el) => { el.style.transform = 'none'; });
-      void header.current.offsetWidth;
-      const wr = work.getBoundingClientRect();
-      const ar = about.getBoundingClientRect();
-      const lr = mark.getBoundingClientRect();
-      els.forEach((el, i) => { el.style.transform = saved[i]; });
-      origin = {
-        work: { left: wr.left, top: wr.top, width: wr.width, height: wr.height },
-        about: { left: ar.left, top: ar.top, width: ar.width, height: ar.height },
-        logo: { left: lr.left, top: lr.top, width: lr.width, height: lr.height },
-      };
+      const wHome = workHome.current;
+      const aHome = aboutHome.current;
+      if (!h || !work || !about || !cLink || !mark || !wHome || !aHome || !ghLink || !liLink) return false;
+
+      const y = window.scrollY;
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      if (max <= 2) return false;
+      const restore = strip();
+
+      /* 1. the pill as it rests at the bottom of the document */
+      window.scrollTo(0, max);
+      void h.offsetWidth;
+      const atRest = boxOf(h);
+      const at = h.style.top;
+      /* 2. pin it, and read the pill back once it has become a fixed box */
+      pin(atRest, false);
+      void h.offsetWidth;
+      const pinned = boxOf(h);
+      h.style.top = at;
+      /* 3. with the pill pinned, measure both ends in this same layout */
+      if (atRest.top !== pinned.top) {
+        window.scrollTo(0, max);
+        void h.offsetWidth;
+      }
+      const shift = atRest.top - pinned.top;
+      const shiftBox = (b: Spot): Spot => ({ left: b.left, top: b.top + shift, width: b.width, height: b.height });
+
+      rest = { work: shiftBox(boxOf(wHome)), about: shiftBox(boxOf(aHome)), contact: shiftBox(boxOf(cLink)) };
+      slots = { work: boxOf(ghLink), about: boxOf(liLink) };
+      originLogo = shiftBox(boxOf(mark));
+      pillBox = shiftBox(atRest);
+
+      window.scrollTo(0, y);
+      restore();
+      return true;
     };
 
     const clear = () => {
       if (!applied) return;
       applied = false;
-      origin = null;
       rest = null;
+      slots = null;
+      pillBox = null;
+      originLogo = null;
       [workLink.current, aboutLink.current, contactLink.current].forEach((el) => {
         if (!el) return;
         el.style.transform = '';
@@ -260,125 +338,100 @@ export default function NavMorph() {
         logo.current.style.filter = '';
       }
       if (logoDisc.current) logoDisc.current.style.opacity = '';
-      if (header.current) {
-        header.current.style.backgroundColor = '';
-        header.current.style.overflow = '';
-        header.current.style.boxShadow = pillShadow;
+      if (nav.current) {
+        nav.current.style.right = '';
+        nav.current.style.top = '';
+      }
+      const h = header.current;
+      if (h) {
+        const s = h.style;
+        s.position = '';
+        s.left = '';
+        s.top = '';
+        s.width = '';
+        s.height = '';
+        s.padding = '';
+        s.borderWidth = '';
+        s.minHeight = '';
+        s.boxShadow = pillShadow;
+        s.backgroundColor = '';
+        s.overflow = '';
+        s.transform = '';
       }
     };
 
     const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
     const smooth = (t: number) => t * t * (3 - 2 * t);
-    /* time-based only, never delta-driven: a delta-based loop advances by
-       zero frames under headless capture and would stall halfway */
-    const ease = smooth;
 
-    /* 0 = pill, 1 = footer hand-off complete. Tweened by gsap, so every
-       frame of the journey is eased and slow rather than scroll-stepped. */
+    /* 0 = pill, 1 = hand-off complete. One eased tween drives everything. */
     const travel = { p: 0 };
-
-    /* Written from a rAF callback: a per-frame gsap.ticker callback runs
-       before style/layout, so the measurements it takes are stale. */
     let rafId = 0;
-
-    /* The words themselves are inline boxes, where CSS transforms do not
-       apply; their block wrappers do move. Cache those resting slots and
-       place the wrappers from the live link rects every frame. */
-    const readRest = () => {
-      const w = workHome.current;
-      const a = aboutHome.current;
-      if (!w || !a) return false;
-      w.style.transform = '';
-      a.style.transform = '';
-      const wr = w.getBoundingClientRect();
-      const ar = a.getBoundingClientRect();
-      rest = {
-        work: { left: wr.left, top: wr.top },
-        about: { left: ar.left, top: ar.top },
-      };
-      return true;
-    };
 
     const tick = () => {
       const work = workLink.current;
       const about = aboutLink.current;
-      const contactLinkEl = contactLink.current;
+      const cLink = contactLink.current;
       const mark = logo.current;
-      if (!contact || !work || !about || !contactLinkEl || !mark) return;
-
-      const vh = window.innerHeight;
-      if (!ghLink) {
-        clear();
-        return;
-      }
-      /* progress is a timed gsap tween, exactly like the pill morph: it eases
-         in and out over a fixed duration instead of snapping with the scroll,
-         and it is clamped so words never sit on the footer while it leaves */
-      const p = Math.min(travel.p, cap);
-      if (p <= 0.001) {
-        clear();
-        return;
-      }
-
-      if (!origin) measure();
-      if (!rest && !readRest()) return;
-      if (!origin || !rest) return;
-
       const h = header.current;
-      if (!h) return;
+      if (!work || !about || !cLink || !mark || !h) return;
+
+      const p = travel.p;
+      if (p <= 0.0005) {
+        clear();
+        return;
+      }
+      if (!measured && !measure()) return;
+      if (!rest || !slots || !pillBox || !originLogo) return;
       if (!applied) {
         pillShadow = h.style.boxShadow;
         applied = true;
       }
+      /* rewritten every frame: React re-renders can reset inline styles */
+      pin(pillBox, true);
 
+      const e = smooth(p);
 
       /* the pill stops being a pill */
       h.style.overflow = 'visible';
-      h.style.backgroundColor = `rgba(253, 241, 230, ${1 - p})`;
-      h.style.boxShadow = p > 0.02 ? 'none' : pillShadow;
+      h.style.backgroundColor = `rgba(253, 241, 230, ${(1 - e).toFixed(4)})`;
 
-      /* each word travels from its pill slot to directly under its footer
-         link and stays there while the footer is on screen */
-      const place = (
-        el: HTMLElement,
-        home: HTMLElement | null,
-        link: HTMLElement | null,
-        from: { left: number; top: number },
-      ) => {
+      /* the words travel to their footer links, whose positions are fixed
+         viewport coordinates: scrolling cannot drag them anywhere */
+      const place = (home: HTMLElement | null, link: HTMLElement | null, from: Spot, to: Spot) => {
         if (!home || !link) return;
-        const lr = link.getBoundingClientRect();
-        const dx = (lr.left - from.left) * p;
-        /* keep the word on screen while the footer is still carrying the
-           link down below the fold; it settles in as the link rises */
-        const dy = Math.min(
-          (lr.bottom + 10 - from.top) * p,
-          vh - 56 - from.top,
-        );
-        home.style.transform = `translate3d(${dx.toFixed(2)}px, ${dy.toFixed(2)}px, 0)`;
-        el.style.color = p > 0.55 ? 'rgb(247, 245, 237)' : '';
+        const tx = to.left + (to.width - from.width) / 2 - from.left;
+        const ty = to.top + (to.height - from.height) / 2 - from.top;
+        home.style.transform = `translate3d(${(tx * e).toFixed(2)}px, ${(ty * e).toFixed(2)}px, 0)`;
+        link.style.color = e > 0.55 ? 'rgb(247, 245, 237)' : '';
       };
-      place(work, workHome.current, ghLink, rest.work);
-      place(about, aboutHome.current, liLink, rest.about);
+      place(workHome.current, work, rest.work, slots.work);
+      place(aboutHome.current, about, rest.about, slots.about);
+      if (workHome.current && aboutHome.current && slots.work) {
+        const dy = (slots.work.height + 8) / 2;
+        workHome.current.style.transform += ` translateY(${dy.toFixed(1)}px)`;
+        aboutHome.current.style.transform += ` translateY(${dy.toFixed(1)}px)`;
+      }
 
-      /* contact dissolves, slower, over the second half of the flight */
-      const fade = smooth(Math.min(1, Math.max(0, (p - 0.35) / 0.65)));
-      contactLinkEl.style.opacity = String(1 - fade);
-      contactLinkEl.style.pointerEvents = fade > 0.5 ? 'none' : '';
-
-      const paper = p > 0.55;
+      /* Contact dissolves in place, out of the pill */
+      const fade = Math.min(1, Math.max(0, (p - 0.1) / 0.45));
+      cLink.style.opacity = String(1 - fade);
+      cLink.style.pointerEvents = fade > 0.5 ? 'none' : '';
 
       /* the mark leaves the pill for the bottom-right corner */
-      const o = origin.logo;
-      const scale = lerp(1, 1.5, p);
-      const w = o.width * scale;
-      const ht = o.height * scale;
-      const fromX = o.left + o.width / 2;
-      const fromY = o.top + o.height / 2;
-      const toX = window.innerWidth - 24 - w / 2;
-      const toY = vh - 24 - ht / 2;
-      mark.style.transform = `translate3d(${lerp(fromX, toX, p) - fromX}px, ${lerp(fromY, toY, p) - fromY}px, 0) scale(${scale})`;
-      mark.style.filter = paper ? 'invert(1)' : '';
-      if (logoDisc.current) logoDisc.current.style.opacity = String(Math.max(0, 1 - p * 1.4));
+      const base = originLogo;
+      const scale = lerp(1, 1.5, e);
+      const w = base.width * scale;
+      const ht = base.height * scale;
+      const fromX = base.left + base.width / 2;
+      const fromY = base.top + base.height / 2;
+      const toX = window.innerWidth - CORNER - w / 2;
+      const toY = window.innerHeight - CORNER - ht / 2;
+      mark.style.transform = `translate3d(${(lerp(fromX, toX, e) - fromX).toFixed(2)}px, ${(lerp(fromY, toY, e) - fromY).toFixed(2)}px, 0) scale(${scale.toFixed(3)})`;
+      mark.style.filter = e > 0.55 ? 'invert(1)' : '';
+      if (logoDisc.current) logoDisc.current.style.opacity = String(Math.max(0, 1 - e * 1.4));
+
+      /* the pill shell dissolves */
+      h.style.transform = e >= 0.999 ? 'scale(0.92)' : 'none';
     };
 
     const frame = () => {
@@ -387,57 +440,52 @@ export default function NavMorph() {
     };
     rafId = requestAnimationFrame(frame);
 
-    /* The hand-off is one eased gsap tween, played when the footer comes
-       up and run backwards when it goes away again — the same treatment the
-       navbar gets when it becomes the pill. */
     const tl = gsap.timeline({ paused: true });
-    tl.to(travel, {
-      p: 1,
-      duration: reduceQuery.matches ? 0.01 : 1.9,
-      ease: 'power2.inOut',
-    });
+    tl.to(travel, { p: 1, duration: reduceQuery.matches ? 0.01 : 1.9, ease: 'power2.inOut' });
 
-    /* how far the hand-off may be drawn when the footer is still leaving:
-       progress never outruns the space left between the footer and the fold */
-    const edgeFor = () => {
-      const el = contact;
-      if (!el) return { from: -Infinity, edge: 1 };
-      const vh = window.innerHeight;
-      const from = el.getBoundingClientRect().top + window.scrollY - vh * 0.82;
-      const rail = Math.max(vh * 0.55, 1);
-      const edge = Math.min(1, Math.max(0, (vh - el.getBoundingClientRect().top) / rail));
-      return { from, edge };
-    };
-
-    /* one timeline, played forward on the way down and backwards on the way
-       up; it never fights itself, and it never restarts mid-flight */
     let want = false;
-    let cap = 1;
-    const setWant = (next: boolean, edge = 1) => {
-      cap = edge;
+    const setWant = (next: boolean) => {
       if (next === want) return;
       want = next;
       if (next) tl.play();
       else tl.reverse();
     };
+    /* when the bottom is crossed the pill is pinned and the footer is still
+       sliding into place, so its links are re-read once it has landed */
+    const retarget = () => {
+      if (!applied || !ghLink || !liLink) return;
+      const restore = strip();
+      slots = { work: boxOf(ghLink), about: boxOf(liLink) };
+      restore();
+    };
+    let settle = 0;
     const follow = () => {
-      const { from, edge } = edgeFor();
-      setWant(window.scrollY >= from, edge);
+      const max = document.documentElement.scrollHeight - window.innerHeight;
+      const atBottom = max > 0 && window.scrollY >= max - 2;
+      const was = want;
+      setWant(atBottom);
+      if (atBottom && !was) {
+        clearTimeout(settle);
+        settle = window.setTimeout(retarget, 420) as unknown as number;
+      }
     };
 
-    /* both gsap's normalized update and the raw scroll event, so the trigger
-       is right even before the ticker has warmed up */
-    const watcher = ScrollTrigger.create({
-      start: 0,
-      end: 'max',
-      onUpdate: follow,
-    });
+    const prime = () => {
+      measured = measure();
+    };
+
+    ScrollTrigger.addEventListener('refresh', prime);
+    const watcher = ScrollTrigger.create({ start: 0, end: 'max', onUpdate: follow });
     window.addEventListener('scroll', follow, { passive: true });
+    window.addEventListener('resize', follow);
     follow();
+    requestAnimationFrame(() => {
+      prime();
+      follow();
+    });
 
     const onResize = () => {
-      origin = null;
-      rest = null;
+      if (!applied) prime();
     };
     window.addEventListener('resize', onResize);
 
