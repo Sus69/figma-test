@@ -45,19 +45,20 @@ export default function Hero() {
       >
         <img
           alt=''
-          src='/assets/hero-cat.svg'
-          className='absolute right-12 top-[111px] w-[32%] max-w-[459px]'
-        />
-        <img
-          alt=''
           src='/assets/vine.svg'
           className='absolute bottom-[86px] left-[14px] w-[32%] max-w-[468px]'
         />
       </div>
 
       <div className='pointer-events-none absolute inset-x-0 bottom-0 hidden lg:block'>
-        <div className='mx-auto flex h-[85px] w-full max-w-[1440px] items-start pl-16 pr-12'>
+        <div className='relative mx-auto flex h-[85px] w-full max-w-[1440px] items-start pl-16 pr-12'>
           <div className='h-px w-full bg-ink' />
+          <img
+            src='/assets/hero-cat.svg'
+            alt=''
+            className='pointer-events-none absolute bottom-0 right-12 w-auto max-w-none'
+            style={{ height: 'calc(100svh - 181px)' }}
+          />
         </div>
       </div>
     </section>
