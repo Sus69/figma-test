@@ -33,8 +33,8 @@ export default function Hero() {
         </div>
 
         <img
-          src='/assets/arch.svg'
-          alt='A gothic arch framing a red moon and a black cat on a ledge'
+          src='/assets/hero-cat.svg'
+          alt='A black cat sitting before a red moon in a leafy gothic frame'
           className='mx-auto mt-14 w-[82%] max-w-[420px] lg:hidden'
         />
       </div>
@@ -45,7 +45,7 @@ export default function Hero() {
       >
         <img
           alt=''
-          src='/assets/arch.svg'
+          src='/assets/hero-cat.svg'
           className='absolute right-12 top-[111px] w-[32%] max-w-[459px]'
         />
         <img
