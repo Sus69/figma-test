@@ -56,7 +56,7 @@ export default function Hero() {
           <img
             src='/assets/hero-cat.svg'
             alt=''
-            className='pointer-events-none absolute bottom-0 right-12 w-auto max-w-none'
+            className='pointer-events-none absolute bottom-full right-12 w-auto max-w-none'
             style={{ height: 'calc(100svh - 181px)' }}
           />
         </div>
